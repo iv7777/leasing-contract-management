@@ -850,6 +850,34 @@ const en = {
     permanentSummary: " {{count}} permanent backup(s), {{size}} on disk — kept until you remove the mark.",
     retentionNote:
       "Up to 30 daily backups are kept, oldest pruned automatically after each successful run. A weekly backup also starts once those 30 daily slots are full, taken only at Sunday midnight (Asia/Shanghai) and kept up to 30 of its own, pruned the same way. Backups marked Permanent (pin icon) are never removed automatically and do not count toward either 30.",
+    offsite: {
+      title: "Off-site backup",
+      localTitle: "Local backups",
+      destination: "Destination",
+      schedule: "Schedule",
+      retention: "Off-site retention",
+      lastSuccess: "Last successful backup",
+      lastAttempt: "Last attempt",
+      snapshots: "Snapshots stored",
+      snapshotRange: "{{count}} (from {{oldest}} to {{newest}})",
+      storageUsed: "Storage used",
+      never: "Never",
+      states: {
+        pending: "Waiting for first backup",
+        running: "Running",
+        succeeded: "Healthy",
+        warning: "Needs attention",
+        failed: "Last run failed",
+        overdue: "Overdue",
+      },
+      overdueAlert: "No successful off-site backup in over 36 hours. The nightly job may not be running — on the server, check: systemctl list-timers lcm-offsite-backup.timer and journalctl -u lcm-offsite-backup.service",
+      failedAlert: "The last off-site backup run failed.",
+      notConfiguredTitle: "Off-site backup is not set up",
+      notConfiguredBody:
+        "Database backups on this server's own disk don't protect against losing the server. Set up the daily encrypted copy to Cloudflare R2 by running this on the server (it also covers the uploaded document files):",
+      notConfiguredCommand: "sudo bash /opt/lcm/app/deploy/vps-deploy.sh --offsite-setup",
+      note: "Encrypted on the server before upload; Cloudflare only stores ciphertext. This is read-only here — it's run by a timer on the server, not by the \"Run backup now\" button.",
+    },
     restoreTitle: "Restoring from a backup",
     restoreBody:
       "Restoring the database is a server-side operation, not a one-click web action — swapping the live database out from under a running server is risky to do any other way. On a server set up with vps-deploy.sh, use its control panel's \"Restore the database from a backup\" option (or --restore-backup) — it scans and validates the backups for you and picks the one you choose. Otherwise, run this directly on the server:",
@@ -1228,7 +1256,7 @@ const en = {
     backups: {
       title: "Backups",
       body: "Snapshots of the entire database plus a manifest of the document files referenced at that point in time. Run one manually before a risky change, or rely on the scheduled daily and weekly ones.",
-      tips: "Up to 30 daily and (once those are full) 30 weekly backups are kept automatically; older ones are pruned on their own.\nUse the pin icon to mark a backup Permanent — it is then kept forever and doesn't count toward the 30 (un-marking returns it to the rotation and may delete it at once).\nUse the pencil icon on a row to add a comment (for example why you took it); it shows under the row.\nRestoring a backup is a server-side operation for safety reasons — it's not a one-click action from this page. See the instructions below the table.",
+      tips: "Up to 30 daily and (once those are full) 30 weekly backups are kept automatically; older ones are pruned on their own.\nUse the pin icon to mark a backup Permanent — it is then kept forever and doesn't count toward the 30 (un-marking returns it to the rotation and may delete it at once).\nUse the pencil icon on a row to add a comment (for example why you took it); it shows under the row.\nAn encrypted copy of the database and the uploaded documents is also sent off-site (Cloudflare R2) every day — its status is shown at the top of this page.\nRestoring a backup is a server-side operation for safety reasons — it's not a one-click action from this page. See the instructions below the table.",
     },
     field: {
       rateBasis:
