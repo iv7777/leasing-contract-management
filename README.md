@@ -52,7 +52,25 @@ cd server && npm run restore-backup -- <backup ID | path-to-backup-dir>
 
 Either way, the systemd service (if present) is stopped and restarted automatically around the restore, and a safety copy of the current database is saved first. Document files under `DOCUMENT_STORAGE_DIR` are never touched by a restore — recover those separately from `documents.manifest.json` in the backup folder if needed.
 
-An off-site copy outside China and a documented restore drill are required before production use per the project brief — neither is automated yet. If you set one up with `rclone`, prefer `rclone copy` over `rclone sync`: since local retention now prunes on its own, a `sync` would mirror those deletions off-site too, defeating the point of a separate off-site archive.
+### Off-site backup (Cloudflare R2)
+
+`deploy/offsite-backup.sh` sends an encrypted copy of both the database snapshots (`BACKUP_DIR`) and the uploaded document files (`DOCUMENT_STORAGE_DIR`) to a private Cloudflare R2 bucket every day at 03:00 China time, using [restic](https://restic.net). Everything is encrypted on the server before upload, only changed data is re-sent, and the off-site copy has its own retention (30 daily / 12 weekly / 24 monthly snapshots), independent of the 30-run local window. (The app's own backup only records a *manifest* of the documents, so this is what actually protects the files.)
+
+Create a private R2 bucket and an API token with *Object Read & Write* scoped to it (Cloudflare dashboard → R2), then on the server:
+
+```bash
+sudo bash /opt/lcm/app/deploy/vps-deploy.sh --offsite-setup     # or menu option 8
+```
+
+It stores the credentials root-only in `/etc/lcm-offsite-backup.env`, creates the encrypted repository, installs the `lcm-offsite-backup.timer` systemd timer, and prints the generated **encryption password once — save it somewhere that is not this server**; without it the backups can't be decrypted. Optionally give it a healthchecks.io-style ping URL to be alerted when a night's backup doesn't report in. The run also fails (and pings `/fail`) if the app's newest local snapshot is over 36 hours old, so a stalled internal job can't silently re-upload stale data.
+
+```bash
+bash deploy/offsite-backup.sh status                 # list snapshots stored in R2
+sudo systemctl start lcm-offsite-backup.service      # run it now
+bash deploy/offsite-backup.sh restore [snapshot-id]  # download into a staging folder, prints how to put it back
+```
+
+A documented restore drill is still required before production use per the project brief — run `restore` above once, then restore the database from the downloaded snapshot with the control panel's restore option.
 
 ## Delivery phases
 

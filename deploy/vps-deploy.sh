@@ -23,6 +23,9 @@
 #     --change-admin-email        rename the admin's login email
 #     --reset-admin-password      set a new password for a user
 #     --restore-backup            pick a backup and restore the database from it
+#     --offsite-setup             set up the daily encrypted backup to Cloudflare R2
+#     --offsite-backup-now        run the off-site backup immediately
+#     --offsite-restore           download the latest off-site backup for recovery
 #     --status                    service/health/TLS summary
 #     --menu                      force the menu even without a TTY
 #     -y / --yes                  don't ask for confirmation
@@ -61,6 +64,9 @@ for arg in "$@"; do
     --change-admin-email) ACTION="change-admin-email" ;;
     --reset-admin-password) ACTION="reset-admin-password" ;;
     --restore-backup) ACTION="restore-backup" ;;
+    --offsite-setup) ACTION="offsite-setup" ;;
+    --offsite-backup-now) ACTION="offsite-backup-now" ;;
+    --offsite-restore) ACTION="offsite-restore" ;;
     --status) ACTION="status" ;;
     --menu) ACTION="menu" ;;
     *) echo "Unknown argument: $arg" >&2; exit 1 ;;
@@ -72,6 +78,8 @@ DATA_DIR="$APP_DIR/data"
 DOCS_DIR="$APP_DIR/documents"
 BACKUP_DIR_PATH="$APP_DIR/backups"
 ENV_FILE="$APP_CODE_DIR/server/.env"
+OFFSITE_SCRIPT="$APP_CODE_DIR/deploy/offsite-backup.sh"
+OFFSITE_UNIT="lcm-offsite-backup"
 SYSTEMD_UNIT="/etc/systemd/system/${SERVICE_NAME}.service"
 NGINX_SITE="/etc/nginx/sites-available/${SERVICE_NAME}"
 NGINX_SITE_LINK="/etc/nginx/sites-enabled/${SERVICE_NAME}"
@@ -410,9 +418,9 @@ SUMMARY
   cat <<'SUMMARY'
 
   Still to do by hand (can't be safely automated without your credentials):
-    - Off-site encrypted backup: install/configure rclone (or similar) and
-      point a nightly cron job at /opt/lcm/backups — see the deployment
-      guide's Backups section for an example.
+    - Off-site encrypted backup to Cloudflare R2 (needs your R2 keys):
+        sudo bash vps-deploy.sh --offsite-setup
+      (or menu option 8). Runs daily at 03:00 China time once set up.
     - Walk through the verification and security checklists in the
       deployment guide before putting real tenant data in.
 SUMMARY
@@ -672,6 +680,23 @@ action_restore_backup() {
 }
 
 # ---------------------------------------------------------------------------
+# Actions: off-site backup (restic -> Cloudflare R2). The real work lives in
+# deploy/offsite-backup.sh so the systemd timer can run it standalone.
+# ---------------------------------------------------------------------------
+offsite_cmd() {
+  require_installed || return 1
+  if [ ! -f "$OFFSITE_SCRIPT" ]; then
+    err "$OFFSITE_SCRIPT not found — update the app first (menu option 2)."
+    return 1
+  fi
+  APP_DIR="$APP_DIR" ASSUME_YES="$ASSUME_YES" bash "$OFFSITE_SCRIPT" "$@"
+}
+
+action_offsite_setup() { offsite_cmd setup; }
+action_offsite_backup_now() { offsite_cmd run; }
+action_offsite_restore() { offsite_cmd status && read -rp "Snapshot ID to download (Enter for the latest): " snap && offsite_cmd restore "${snap:-latest}"; }
+
+# ---------------------------------------------------------------------------
 # Action: status summary
 # ---------------------------------------------------------------------------
 action_show_status() {
@@ -687,6 +712,12 @@ action_show_status() {
   echo "Domain            : ${EXISTING_DOMAIN:-<not configured>}"
   echo "Admin login email : ${EXISTING_ADMIN_EMAIL:-<not configured>}"
   echo "Current commit    : $(git -C "$APP_CODE_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  if systemctl is-enabled "$OFFSITE_UNIT.timer" >/dev/null 2>&1; then
+    echo "Off-site backup   : enabled (next/last run below)"
+    systemctl list-timers "$OFFSITE_UNIT.timer" --no-pager 2>/dev/null | head -3 || true
+  else
+    warn "Off-site backup is NOT set up yet (menu option 8)."
+  fi
   if command -v certbot >/dev/null 2>&1; then
     certbot certificates 2>/dev/null || true
   fi
@@ -711,9 +742,12 @@ run_menu() {
   5) Reset a user's password
   6) Restore the database from a backup
   7) Show service status
-  8) Exit
+  8) Set up / reconfigure the daily off-site backup (Cloudflare R2)
+  9) Run the off-site backup now
+  10) Download an off-site backup for recovery
+  11) Exit
 MENU
-    read -rp "Choose an option [1-8, or Enter to exit]: " choice
+    read -rp "Choose an option [1-11, or Enter to exit]: " choice
     case "$choice" in
       1) action_change_domain || warn "Domain change did not complete." ;;
       2) action_check_update || warn "Update check did not complete." ;;
@@ -722,7 +756,10 @@ MENU
       5) action_reset_admin_password || warn "Password reset did not complete." ;;
       6) action_restore_backup || warn "Restore did not complete." ;;
       7) action_show_status || true ;;
-      8|"") echo "Bye."; exit 0 ;;
+      8) action_offsite_setup || warn "Off-site backup setup did not complete." ;;
+      9) action_offsite_backup_now || warn "Off-site backup did not complete." ;;
+      10) action_offsite_restore || warn "Off-site download did not complete." ;;
+      11|"") echo "Bye."; exit 0 ;;
       *) echo "Invalid option." ;;
     esac
   done
@@ -754,6 +791,9 @@ case "$ACTION" in
   change-admin-email) action_change_admin_email ;;
   reset-admin-password) action_reset_admin_password ;;
   restore-backup) action_restore_backup ;;
+  offsite-setup) action_offsite_setup ;;
+  offsite-backup-now) action_offsite_backup_now ;;
+  offsite-restore) action_offsite_restore ;;
   status) action_show_status ;;
   menu) run_menu ;;
 esac

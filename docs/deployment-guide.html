@@ -741,23 +741,28 @@ sudo npm run backup
 ls /opt/lcm/backups</code></pre>
       </div>
       <h3>Off-site copy (required before real data goes in)</h3>
-      <p>The project brief calls for an <strong>encrypted, off-site</strong> copy — separate from this VPS and outside China. <code class="inline">rclone</code> with a <code class="inline">crypt</code> remote works with almost any storage provider:</p>
+      <p>The project brief calls for an <strong>encrypted, off-site</strong> copy — separate from this VPS and outside China. The repo ships a script that sends one to <strong>Cloudflare R2</strong> every day using <code class="inline">restic</code>: everything is encrypted on the server before upload, only changed data is re-sent, and the off-site history has its own retention (30 daily / 12 weekly / 24 monthly), so the app's local pruning never deletes off-site copies. It uploads both the database snapshots (<code class="inline">/opt/lcm/backups</code>) and the uploaded document files (<code class="inline">/opt/lcm/documents</code>) — the app's own backup only records a manifest of the documents, so this is what actually protects them.</p>
+      <p>In the Cloudflare dashboard: create a private R2 bucket, then <em>R2 → Manage API tokens</em> and create a token with <em>Object Read &amp; Write</em> scoped to that bucket. Note the Account ID, Access Key ID and Secret Access Key, then run:</p>
       <div class="term">
         <div class="term-bar"><span class="term-tag"><span class="dot"></span>deploy · sudo</span><button class="copy-btn" data-copy>Copy</button></div>
-        <pre><code>sudo apt install -y rclone
-rclone config   # create a remote for your chosen storage, then a
-                # second 'crypt' remote wrapping it for encryption</code></pre>
+        <pre><code>sudo bash /opt/lcm/app/deploy/vps-deploy.sh --offsite-setup</code></pre>
       </div>
-      <p>Then sync nightly, shortly after the app's own 02:15 job finishes. Use <code class="inline">copy</code>, not <code class="inline">sync</code> — the app now prunes its own local backups automatically (see the callout below), and <code class="inline">rclone sync</code> mirrors deletions to the destination too, which would delete your off-site copies right along with the local ones it's meant to survive:</p>
+      <p>It asks for those values, creates the encrypted repository, installs a systemd timer for <strong>03:00 China time</strong> (45 minutes after the app's own 02:15 snapshot), and offers to run the first backup. It also prints the <strong>encryption password once</strong> — save it in a password manager that is <em>not</em> on this server; without it the off-site backups cannot be decrypted. Credentials are stored root-only in <code class="inline">/etc/lcm-offsite-backup.env</code>.</p>
       <div class="term">
-        <div class="term-bar"><span class="term-tag file"><span class="dot"></span>crontab -e (as root or a backup user)</span><button class="copy-btn" data-copy>Copy</button></div>
-        <pre><code>0 3 * * * rclone copy /opt/lcm/backups myremote-crypt:lcm-backups --min-age 30m</code></pre>
+        <div class="term-bar"><span class="term-tag"><span class="dot"></span>day-to-day · sudo</span><button class="copy-btn" data-copy>Copy</button></div>
+        <pre><code>systemctl list-timers lcm-offsite-backup.timer     # next run
+journalctl -u lcm-offsite-backup.service           # logs of past runs
+sudo systemctl start lcm-offsite-backup.service    # run it now
+sudo bash /opt/lcm/app/deploy/offsite-backup.sh status    # snapshots stored in R2
+sudo bash /opt/lcm/app/deploy/offsite-backup.sh restore   # download the latest into a staging folder</code></pre>
       </div>
+      <p><strong>Know when it breaks.</strong> A failed run is only visible in the logs, so create a free check at healthchecks.io (or similar) and enter its ping URL during setup — you'll be alerted if the nightly backup <em>doesn't</em> report in. The script also reports failure if the app's own newest local snapshot is more than 36 hours old (for example <code class="inline">ENABLE_BACKUP_SCHEDULE</code> got turned off), so a stalled internal job can't silently upload stale data.</p>
+      <p><strong>Practise a restore once</strong> before real data goes in: run the <code class="inline">restore</code> command above, then use the control panel's <em>Restore the database from a backup</em> on the downloaded snapshot (the script prints the exact commands). Delete the staging folder afterwards — it holds a plaintext copy.</p>
       <div class="callout note">
         <span class="icon">🗓️</span>
         <div><strong>Retention is automatic</strong>
         <p>Daily and weekly backups are each kept up to 30 copies and pruned independently — right after each successful run, the app deletes its own oldest snapshot(s) beyond the limit (both the folder and its <code class="inline">backup_runs</code> row). A failed run never triggers pruning, so a bad backup can't shrink your history of good ones.</p>
-        <p style="margin-top:8px">This local pruning does <strong>not</strong> reach the off-site copy — with <code class="inline">rclone copy</code> above, the destination just keeps accumulating, which is what you want for a disaster-recovery archive. Prune the destination yourself on whatever schedule fits your retention needs (or leave it: object storage is cheap relative to losing history).</p>
+        <p style="margin-top:8px">This local pruning does <strong>not</strong> reach the off-site copy — the off-site restic repository keeps its own, longer history (30 daily / 12 weekly / 24 monthly snapshots) and prunes itself, so it outlives whatever is deleted locally.</p>
         <p style="margin-top:8px">One thing this policy does <em>not</em> cover: the safety-copy folders (<code class="inline">pre-restore-*</code>) that a restore saves before touching the live database. Those aren't part of the daily/weekly rotation and accumulate until removed by hand — check <code class="inline">/opt/lcm/backups</code> occasionally if you restore often.</p>
         </div>
       </div>
@@ -795,7 +800,7 @@ sudo npm run restore-backup -- &lt;backup ID or /opt/lcm/backups/&lt;timestamp&g
         <li><label><input type="checkbox" id="v5"><span>Switched the UI to Chinese and confirmed it renders correctly</span></label></li>
         <li><label><input type="checkbox" id="v6"><span>Loaded the app from a China-based network to confirm reachability for staff (per the brief — verify both locations before rollout)</span></label></li>
         <li><label><input type="checkbox" id="v7"><span>Ran the manual backup once and confirmed files appear under <code class="inline">/opt/lcm/backups</code></span></label></li>
-        <li><label><input type="checkbox" id="v8"><span>Confirmed the off-site sync ran (checked the rclone log or the remote destination)</span></label></li>
+        <li><label><input type="checkbox" id="v8"><span>Confirmed the off-site backup ran (<code class="inline">offsite-backup.sh status</code> lists a recent snapshot) and saved the encryption password outside the server</span></label></li>
         <li><label><input type="checkbox" id="v9"><span><code class="inline">sudo certbot renew --dry-run</code> succeeded</span></label></li>
         <li><label><input type="checkbox" id="v10"><span>Performed a full restore drill (<a href="#s12">§12</a>) on a test copy and confirmed contracts, attachments, and ledger totals came back correctly — required by the brief before real tenant data goes in</span></label></li>
       </ul>
