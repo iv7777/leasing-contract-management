@@ -12,10 +12,17 @@ export interface OffsiteStatusDto {
   configured: boolean;
   provider: string | null;
   bucket: string | null;
-  schedule: string | null;
-  retention: string | null;
+  /** Structured schedule/retention so the web page can word them in the viewer's language. */
+  scheduleTime: string | null;
+  scheduleTimezone: string | null;
+  keepDaily: number | null;
+  keepWeekly: number | null;
+  keepMonthly: number | null;
   state: OffsiteState | null;
+  /** English fallback text; prefer messageCode (translated by the web page) when present. */
   message: string | null;
+  messageCode: string | null;
+  messageParam: string | null;
   lastAttemptAt: string | null;
   lastSuccessAt: string | null;
   snapshotCount: number | null;
@@ -50,7 +57,8 @@ const iso = (v: unknown): string | null => {
 export function parseOffsiteStatus(raw: unknown, now: Date = new Date()): OffsiteStatusDto {
   if (!raw || typeof raw !== "object") {
     return {
-      configured: false, provider: null, bucket: null, schedule: null, retention: null, state: null, message: null,
+      configured: false, provider: null, bucket: null, scheduleTime: null, scheduleTimezone: null, keepDaily: null,
+      keepWeekly: null, keepMonthly: null, state: null, message: null, messageCode: null, messageParam: null,
       lastAttemptAt: null, lastSuccessAt: null, snapshotCount: null, oldestSnapshotAt: null, newestSnapshotAt: null,
       repositorySizeBytes: null, overdue: false,
     };
@@ -66,10 +74,15 @@ export function parseOffsiteStatus(raw: unknown, now: Date = new Date()): Offsit
     configured: true,
     provider: str(r.provider),
     bucket: str(r.bucket),
-    schedule: str(r.schedule),
-    retention: str(r.retention),
+    scheduleTime: str(r.scheduleTime),
+    scheduleTimezone: str(r.scheduleTimezone),
+    keepDaily: num(r.keepDaily),
+    keepWeekly: num(r.keepWeekly),
+    keepMonthly: num(r.keepMonthly),
     state: typeof r.state === "string" && STATES.includes(r.state) ? (r.state as OffsiteState) : null,
     message: str(r.message),
+    messageCode: str(r.messageCode),
+    messageParam: str(r.messageParam),
     lastAttemptAt: iso(r.lastAttemptAt),
     lastSuccessAt,
     snapshotCount: num(r.snapshotCount),

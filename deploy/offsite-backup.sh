@@ -105,11 +105,13 @@ ping_health() {
 }
 
 # Writes $STATUS_FILE. $1 = state (pending|running|succeeded|warning|failed),
-# $2 = message shown on the Backups page (optional). On "succeeded"/"warning"
+# $2 = English message (fallback), $3 = message code and $4 = its parameter
+# (the Backups page translates the code, so it is shown in the viewer's
+# language). On "succeeded"/"warning"
 # it also asks restic for the snapshot list and repository size. Never fails
 # the caller — the status file is informational.
 write_status() {
-  local state="$1" message="${2:-}" snaps="[]" size=""
+  local state="$1" message="${2:-}" mcode="${3:-}" mparam="${4:-}" snaps="[]" size=""
   if [ "$state" = "succeeded" ] || [ "$state" = "warning" ]; then
     snaps="$(restic snapshots --tag lcm --json 2>/dev/null || echo '[]')"
     size="$(restic stats --mode raw-data --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("total_size",""))' 2>/dev/null || true)"
@@ -117,7 +119,8 @@ write_status() {
   mkdir -p "$(dirname "$STATUS_FILE")"
   OFFSITE_STATE="$state" OFFSITE_MESSAGE="$message" OFFSITE_SIZE="$size" OFFSITE_SNAPS="$snaps" \
   OFFSITE_STATUS_FILE="$STATUS_FILE" OFFSITE_BUCKET="${R2_BUCKET:-}" \
-  OFFSITE_RETENTION="$KEEP_DAILY daily / $KEEP_WEEKLY weekly / $KEEP_MONTHLY monthly" \
+  OFFSITE_MCODE="$mcode" OFFSITE_MPARAM="$mparam" \
+  OFFSITE_KEEP="$KEEP_DAILY $KEEP_WEEKLY $KEEP_MONTHLY" \
   python3 - <<'PY' || warn "Could not write the status file $STATUS_FILE."
 import json, os, datetime
 path = os.environ["OFFSITE_STATUS_FILE"]
@@ -132,8 +135,12 @@ msg = os.environ["OFFSITE_MESSAGE"] or None
 st = {
     "provider": "Cloudflare R2",
     "bucket": os.environ["OFFSITE_BUCKET"] or prev.get("bucket"),
-    "schedule": "Daily at 03:00 (Asia/Shanghai)",
-    "retention": os.environ["OFFSITE_RETENTION"],
+    # Structured values: the web page builds the (translated) wording itself.
+    "scheduleTime": "03:00",
+    "scheduleTimezone": "Asia/Shanghai",
+    "keepDaily": int(os.environ["OFFSITE_KEEP"].split()[0]),
+    "keepWeekly": int(os.environ["OFFSITE_KEEP"].split()[1]),
+    "keepMonthly": int(os.environ["OFFSITE_KEEP"].split()[2]),
     "configuredAt": prev.get("configuredAt") or now,
     "lastAttemptAt": prev.get("lastAttemptAt"),
     "lastSuccessAt": prev.get("lastSuccessAt"),
@@ -143,6 +150,8 @@ st = {
     "repositorySizeBytes": prev.get("repositorySizeBytes"),
     "state": state,
     "message": msg,
+    "messageCode": os.environ["OFFSITE_MCODE"] or None,
+    "messageParam": os.environ["OFFSITE_MPARAM"] or None,
 }
 if state != "pending":
     st["lastAttemptAt"] = now
@@ -181,8 +190,8 @@ cmd_run() {
     exit 1
   fi
 
-  local step="starting up"
-  trap 'err "Off-site backup FAILED while ${step}."; write_status failed "Failed while ${step} — see: journalctl -u '"$UNIT_NAME"'.service"; ping_health /fail' ERR
+  local step="starting up" step_code="start"
+  trap 'err "Off-site backup FAILED while ${step}."; write_status failed "Failed while ${step} — see: journalctl -u '"$UNIT_NAME"'.service" failed_step "$step_code"; ping_health /fail' ERR
   write_status running
   ping_health /start
 
@@ -202,19 +211,19 @@ cmd_run() {
     stale=1
   fi
 
-  step="uploading to the off-site repository"
+  step="uploading to the off-site repository"; step_code="upload"
   log "Uploading to ${RESTIC_REPOSITORY%/lcm}"
   # --host is fixed so snapshots chain together even if the hostname changes.
   restic backup "${paths[@]}" --tag lcm --host lcm-server --one-file-system
 
-  step="applying off-site retention"
+  step="applying off-site retention"; step_code="retention"
   log "Applying retention (daily $KEEP_DAILY / weekly $KEEP_WEEKLY / monthly $KEEP_MONTHLY)"
   restic forget --tag lcm --host lcm-server \
     --keep-daily "$KEEP_DAILY" --keep-weekly "$KEEP_WEEKLY" --keep-monthly "$KEEP_MONTHLY" --prune
 
   # Sundays: re-read a slice of the stored data to catch silent corruption.
   if [ "$(date +%u)" = "7" ]; then
-    step="running the weekly integrity check"
+    step="running the weekly integrity check"; step_code="check"
     log "Weekly integrity check (5% of stored data)"
     restic check --read-data-subset=5%
   fi
@@ -222,7 +231,7 @@ cmd_run() {
   trap - ERR
   if [ "$stale" = "1" ]; then
     err "Uploaded, but the local snapshot was stale — reporting failure so you notice."
-    write_status warning "Uploaded, but the app's own newest database snapshot is over $((MAX_LOCAL_SNAPSHOT_AGE_MIN / 60)) hours old — check that ENABLE_BACKUP_SCHEDULE=true and the app is running."
+    write_status warning "Uploaded, but the app's own newest database snapshot is over $((MAX_LOCAL_SNAPSHOT_AGE_MIN / 60)) hours old — check that ENABLE_BACKUP_SCHEDULE=true and the app is running." local_stale "$((MAX_LOCAL_SNAPSHOT_AGE_MIN / 60))"
     ping_health /fail
     exit 2
   fi
@@ -335,7 +344,7 @@ HELP
 
   log "Installing the daily timer"
   install_timer
-  write_status pending "Configured — waiting for the first backup."
+  write_status pending "Configured — waiting for the first backup." waiting_first
 
   if [ "$generated_pw" = "1" ]; then
     cat <<EOF

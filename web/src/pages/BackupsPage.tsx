@@ -24,10 +24,15 @@ interface OffsiteStatusDto {
   configured: boolean;
   provider: string | null;
   bucket: string | null;
-  schedule: string | null;
-  retention: string | null;
+  scheduleTime: string | null;
+  scheduleTimezone: string | null;
+  keepDaily: number | null;
+  keepWeekly: number | null;
+  keepMonthly: number | null;
   state: "pending" | "running" | "succeeded" | "warning" | "failed" | null;
   message: string | null;
+  messageCode: string | null;
+  messageParam: string | null;
   lastAttemptAt: string | null;
   lastSuccessAt: string | null;
   snapshotCount: number | null;
@@ -241,12 +246,36 @@ export default function BackupsPage() {
             })
           : String(offsite.snapshotCount)
         : "—";
+    // The script reports what happened as a code (so it can be shown in the viewer's language);
+    // the English text it also writes is only a fallback for unknown codes / older status files.
+    const messageText = () => {
+      const known: Record<string, string> = {
+        failed_step: `backups.offsite.messages.failedStep.${offsite.messageParam ?? ""}`,
+        local_stale: "backups.offsite.messages.localStale",
+        waiting_first: "backups.offsite.messages.waitingFirst",
+      };
+      const key = offsite.messageCode ? known[offsite.messageCode] : undefined;
+      if (key) {
+        return t(key, { hours: offsite.messageParam ?? "", defaultValue: offsite.message ?? t("backups.offsite.failedAlert") });
+      }
+      return offsite.message ?? t("backups.offsite.failedAlert");
+    };
+    const scheduleText = offsite.scheduleTime
+      ? t("backups.offsite.scheduleValue", {
+          time: offsite.scheduleTime,
+          tz: offsite.scheduleTimezone ? t(`backups.offsite.timezones.${offsite.scheduleTimezone}`, { defaultValue: offsite.scheduleTimezone }) : "",
+        })
+      : "—";
+    const retentionText =
+      offsite.keepDaily != null && offsite.keepWeekly != null && offsite.keepMonthly != null
+        ? t("backups.offsite.retentionValue", { daily: offsite.keepDaily, weekly: offsite.keepWeekly, monthly: offsite.keepMonthly })
+        : "—";
     const alerts: { type: "error" | "warning"; text: string }[] = [];
     if (offsite.overdue) alerts.push({ type: "error", text: t("backups.offsite.overdueAlert") });
     if (offsite.state === "failed" || offsite.state === "warning") {
       alerts.push({
         type: offsite.state === "failed" ? "error" : "warning",
-        text: offsite.message ?? t("backups.offsite.failedAlert"),
+        text: messageText(),
       });
     }
     return (
@@ -270,7 +299,7 @@ export default function BackupsPage() {
           <Descriptions.Item label={t("backups.offsite.destination")}>
             {[offsite.provider, offsite.bucket].filter(Boolean).join(" · ") || "—"}
           </Descriptions.Item>
-          <Descriptions.Item label={t("backups.offsite.schedule")}>{offsite.schedule ?? "—"}</Descriptions.Item>
+          <Descriptions.Item label={t("backups.offsite.schedule")}>{scheduleText}</Descriptions.Item>
           <Descriptions.Item label={t("backups.offsite.lastSuccess")}>
             {offsite.lastSuccessAt ? formatDateTime(offsite.lastSuccessAt) : t("backups.offsite.never")}
           </Descriptions.Item>
@@ -282,7 +311,7 @@ export default function BackupsPage() {
             {offsite.repositorySizeBytes != null ? formatBytes(offsite.repositorySizeBytes) : "—"}
           </Descriptions.Item>
           <Descriptions.Item label={t("backups.offsite.retention")} span={2}>
-            {offsite.retention ?? "—"}
+            {retentionText}
           </Descriptions.Item>
         </Descriptions>
         <Typography.Paragraph type="secondary" style={{ margin: "12px 0 0" }}>

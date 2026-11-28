@@ -47,6 +47,15 @@ test("a fresh setup that has never succeeded is only overdue once the grace peri
   assert.equal(parseOffsiteStatus({ state: "pending", configuredAt: hoursAgo(50) }, NOW).overdue, true);
 });
 
+test("structured schedule, retention and message code pass through for the page to translate", () => {
+  const s = parseOffsiteStatus(
+    { state: "failed", scheduleTime: "03:00", scheduleTimezone: "Asia/Shanghai", keepDaily: 30, keepWeekly: 12, keepMonthly: 24, messageCode: "failed_step", messageParam: "upload", message: "Failed while uploading" },
+    NOW,
+  );
+  assert.deepEqual([s.scheduleTime, s.scheduleTimezone, s.keepDaily, s.keepWeekly, s.keepMonthly], ["03:00", "Asia/Shanghai", 30, 12, 24]);
+  assert.deepEqual([s.messageCode, s.messageParam], ["failed_step", "upload"]);
+});
+
 test("unknown states and malformed fields are dropped rather than trusted", () => {
   const s = parseOffsiteStatus({ state: "exploded", snapshotCount: "many", lastSuccessAt: "not a date", bucket: 7 }, NOW);
   assert.equal(s.state, null);
