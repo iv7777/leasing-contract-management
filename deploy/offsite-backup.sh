@@ -32,6 +32,10 @@ set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/lcm}"
 CONFIG_FILE="${CONFIG_FILE:-/etc/lcm-offsite-backup.env}"
+# Small JSON summary of the last run, read by the app's Backups page (it has
+# no access to R2 itself). Holds no credentials. The app looks for it next
+# to the database by default (override there with OFFSITE_STATUS_FILE).
+STATUS_FILE="${STATUS_FILE:-$APP_DIR/data/offsite-status.json}"
 UNIT_NAME="${UNIT_NAME:-lcm-offsite-backup}"
 SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 
@@ -88,7 +92,7 @@ ensure_restic() {
   if command -v restic >/dev/null 2>&1; then return 0; fi
   log "Installing restic"
   apt-get update -y
-  apt-get install -y restic
+  apt-get install -y restic python3
 }
 
 # Optional dead-man's-switch (e.g. healthchecks.io): pings on success, and
@@ -98,6 +102,69 @@ ping_health() {
   local suffix="${1:-}"
   [ -n "${HEALTHCHECK_URL:-}" ] || return 0
   curl -fsS -m 15 --retry 3 -o /dev/null "${HEALTHCHECK_URL%/}${suffix}" || warn "Could not reach HEALTHCHECK_URL (${suffix:-success})."
+}
+
+# Writes $STATUS_FILE. $1 = state (pending|running|succeeded|warning|failed),
+# $2 = message shown on the Backups page (optional). On "succeeded"/"warning"
+# it also asks restic for the snapshot list and repository size. Never fails
+# the caller — the status file is informational.
+write_status() {
+  local state="$1" message="${2:-}" snaps="[]" size=""
+  if [ "$state" = "succeeded" ] || [ "$state" = "warning" ]; then
+    snaps="$(restic snapshots --tag lcm --json 2>/dev/null || echo '[]')"
+    size="$(restic stats --mode raw-data --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("total_size",""))' 2>/dev/null || true)"
+  fi
+  mkdir -p "$(dirname "$STATUS_FILE")"
+  OFFSITE_STATE="$state" OFFSITE_MESSAGE="$message" OFFSITE_SIZE="$size" OFFSITE_SNAPS="$snaps" \
+  OFFSITE_STATUS_FILE="$STATUS_FILE" OFFSITE_BUCKET="${R2_BUCKET:-}" \
+  OFFSITE_RETENTION="$KEEP_DAILY daily / $KEEP_WEEKLY weekly / $KEEP_MONTHLY monthly" \
+  python3 - <<'PY' || warn "Could not write the status file $STATUS_FILE."
+import json, os, datetime
+path = os.environ["OFFSITE_STATUS_FILE"]
+now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+try:
+    with open(path) as f:
+        prev = json.load(f)
+except Exception:
+    prev = {}
+state = os.environ["OFFSITE_STATE"]
+msg = os.environ["OFFSITE_MESSAGE"] or None
+st = {
+    "provider": "Cloudflare R2",
+    "bucket": os.environ["OFFSITE_BUCKET"] or prev.get("bucket"),
+    "schedule": "Daily at 03:00 (Asia/Shanghai)",
+    "retention": os.environ["OFFSITE_RETENTION"],
+    "configuredAt": prev.get("configuredAt") or now,
+    "lastAttemptAt": prev.get("lastAttemptAt"),
+    "lastSuccessAt": prev.get("lastSuccessAt"),
+    "snapshotCount": prev.get("snapshotCount"),
+    "oldestSnapshotAt": prev.get("oldestSnapshotAt"),
+    "newestSnapshotAt": prev.get("newestSnapshotAt"),
+    "repositorySizeBytes": prev.get("repositorySizeBytes"),
+    "state": state,
+    "message": msg,
+}
+if state != "pending":
+    st["lastAttemptAt"] = now
+if state in ("succeeded", "warning"):
+    st["lastSuccessAt"] = now
+    try:
+        snaps = json.loads(os.environ["OFFSITE_SNAPS"])
+    except Exception:
+        snaps = []
+    times = sorted(s["time"] for s in snaps if "time" in s)
+    if times:
+        st["snapshotCount"] = len(times)
+        st["oldestSnapshotAt"] = times[0]
+        st["newestSnapshotAt"] = times[-1]
+    if os.environ["OFFSITE_SIZE"].isdigit():
+        st["repositorySizeBytes"] = int(os.environ["OFFSITE_SIZE"])
+tmp = path + ".tmp"
+with open(tmp, "w") as f:
+    json.dump(st, f, indent=2)
+os.chmod(tmp, 0o644)
+os.replace(tmp, path)
+PY
 }
 
 # ---------------------------------------------------------------------------
@@ -114,7 +181,9 @@ cmd_run() {
     exit 1
   fi
 
-  trap 'err "Off-site backup FAILED."; ping_health /fail' ERR
+  local step="starting up"
+  trap 'err "Off-site backup FAILED while ${step}."; write_status failed "Failed while ${step} — see: journalctl -u '"$UNIT_NAME"'.service"; ping_health /fail' ERR
+  write_status running
   ping_health /start
 
   local paths=() p
@@ -133,16 +202,19 @@ cmd_run() {
     stale=1
   fi
 
+  step="uploading to the off-site repository"
   log "Uploading to ${RESTIC_REPOSITORY%/lcm}"
   # --host is fixed so snapshots chain together even if the hostname changes.
   restic backup "${paths[@]}" --tag lcm --host lcm-server --one-file-system
 
+  step="applying off-site retention"
   log "Applying retention (daily $KEEP_DAILY / weekly $KEEP_WEEKLY / monthly $KEEP_MONTHLY)"
   restic forget --tag lcm --host lcm-server \
     --keep-daily "$KEEP_DAILY" --keep-weekly "$KEEP_WEEKLY" --keep-monthly "$KEEP_MONTHLY" --prune
 
   # Sundays: re-read a slice of the stored data to catch silent corruption.
   if [ "$(date +%u)" = "7" ]; then
+    step="running the weekly integrity check"
     log "Weekly integrity check (5% of stored data)"
     restic check --read-data-subset=5%
   fi
@@ -150,9 +222,11 @@ cmd_run() {
   trap - ERR
   if [ "$stale" = "1" ]; then
     err "Uploaded, but the local snapshot was stale — reporting failure so you notice."
+    write_status warning "Uploaded, but the app's own newest database snapshot is over $((MAX_LOCAL_SNAPSHOT_AGE_MIN / 60)) hours old — check that ENABLE_BACKUP_SCHEDULE=true and the app is running."
     ping_health /fail
     exit 2
   fi
+  write_status succeeded
   ping_health ""
   log "Off-site backup complete."
 }
@@ -261,6 +335,7 @@ HELP
 
   log "Installing the daily timer"
   install_timer
+  write_status pending "Configured — waiting for the first backup."
 
   if [ "$generated_pw" = "1" ]; then
     cat <<EOF

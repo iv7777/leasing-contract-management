@@ -7,6 +7,7 @@ import { backupRuns } from "../db/schema.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { recordAudit } from "../lib/audit.js";
 import { runBackup } from "../jobs/backup.js";
+import { readOffsiteStatus } from "../lib/offsiteStatus.js";
 
 export const backupsRouter = Router();
 backupsRouter.use(requireAuth, requireRole("admin"));
@@ -14,6 +15,12 @@ backupsRouter.use(requireAuth, requireRole("admin"));
 backupsRouter.get("/", (_req, res) => {
   const runs = db.select().from(backupRuns).orderBy(desc(backupRuns.id)).limit(100).all();
   res.json({ runs });
+});
+
+// Read-only summary of the daily off-site (Cloudflare R2) backup, which runs
+// outside the app (deploy/offsite-backup.sh) and reports via a status file.
+backupsRouter.get("/offsite", (_req, res) => {
+  res.json({ offsite: readOffsiteStatus() });
 });
 
 backupsRouter.post("/run", async (req, res) => {

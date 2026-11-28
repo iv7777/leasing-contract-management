@@ -70,6 +70,8 @@ sudo systemctl start lcm-offsite-backup.service      # run it now
 bash deploy/offsite-backup.sh restore [snapshot-id]  # download into a staging folder, prints how to put it back
 ```
 
+After each run the script writes a small status file (`offsite-status.json`, next to the database; no credentials) that the app's **Backups** page shows to admins: last successful backup, snapshots stored, storage used, and a red alert if the last run failed or no backup has succeeded in 36 hours. If off-site backup isn't set up yet, the page says so and shows the setup command.
+
 A documented restore drill is still required before production use per the project brief — run `restore` above once, then restore the database from the downloaded snapshot with the control panel's restore option.
 
 ## Delivery phases

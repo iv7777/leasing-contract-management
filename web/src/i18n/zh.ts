@@ -328,6 +328,34 @@ const zh: Translations = {
     noSnapshot: "无可用快照",
     retentionNote:
       "最多保留 30 份每日备份，每次成功备份后会自动清理更早的份数。每日备份的 30 个名额占满后，还会在每周日午夜（中国时区）额外生成一份每周备份，同样最多保留 30 份并自动清理旧的。",
+    offsite: {
+      title: "异地备份",
+      localTitle: "本地备份",
+      destination: "备份位置",
+      schedule: "备份计划",
+      retention: "异地保留策略",
+      lastSuccess: "最近一次成功备份",
+      lastAttempt: "最近一次尝试",
+      snapshots: "已存储的快照",
+      snapshotRange: "{{count}} 份（{{oldest}} 至 {{newest}}）",
+      storageUsed: "已用存储空间",
+      never: "从未",
+      states: {
+        pending: "等待首次备份",
+        running: "进行中",
+        succeeded: "正常",
+        warning: "需要关注",
+        failed: "最近一次失败",
+        overdue: "已逾期",
+      },
+      overdueAlert: "已超过 36 小时没有成功的异地备份，每日定时任务可能没有运行。请在服务器上检查：systemctl list-timers lcm-offsite-backup.timer 和 journalctl -u lcm-offsite-backup.service",
+      failedAlert: "最近一次异地备份失败。",
+      notConfiguredTitle: "尚未设置异地备份",
+      notConfiguredBody:
+        "仅保存在服务器本机磁盘上的备份，无法在服务器丢失时保护数据。请在服务器上运行以下命令，设置每日加密备份到 Cloudflare R2（同时包含已上传的文件）：",
+      notConfiguredCommand: "sudo bash /opt/lcm/app/deploy/vps-deploy.sh --offsite-setup",
+      note: "数据在服务器上加密后才上传，Cloudflare 只保存密文。此处仅供查看——该备份由服务器上的定时器运行，与「立即备份」按钮无关。",
+    },
     restoreTitle: "从备份恢复",
     restoreBody:
       "恢复数据库是服务器端操作，不能通过网页一键完成——在服务运行时直接替换数据库文件风险很高。如果服务器是用 vps-deploy.sh 部署的，可以在其控制面板中选择「从备份恢复数据库」（或使用 --restore-backup）——它会自动扫描并校验各个备份，供你选择。否则请直接在服务器上执行：",
@@ -506,7 +534,7 @@ const zh: Translations = {
     backups: {
       title: "备份",
       body: "整个数据库的快照，以及该时间点所引用文件的清单。可在进行有风险的操作前手动执行一次，或依赖定时的每日与每周自动备份。",
-      tips: "系统会自动保留最多 30 份每日备份，占满后再保留最多 30 份每周备份，更早的会自动清理。\n出于安全考虑，恢复备份是服务器端操作——无法在本页面一键完成，请参见表格下方的说明。",
+      tips: "系统会自动保留最多 30 份每日备份，占满后再保留最多 30 份每周备份，更早的会自动清理。\n数据库与已上传的文件还会每天加密备份到异地（Cloudflare R2），其状态显示在本页顶部。\n出于安全考虑，恢复备份是服务器端操作——无法在本页面一键完成，请参见表格下方的说明。",
     },
     field: {
       rateBasis:
