@@ -154,12 +154,12 @@ ${pays ? `<h2>${esc(t("chargeDetail.payments"))}</h2><table>${pays}</table>` : "
         {data.snapshot?.kind === "one_off" && <Alert type="info" showIcon message={t("contracts.oneOff")} description={data.snapshot.reason} />}
         {c.status === "projected" && <Alert type="info" showIcon message={t("chargeDetail.notBilledTitle")} description={t("chargeDetail.notBilledNote")} />}
         {c.broughtForward && <Alert type="info" showIcon message={t("chargeDetail.broughtForwardNote", { date: c.serviceStart })} />}
-        <Descriptions bordered size="small" column={1}>
+        <Descriptions className="detail-desc" bordered size="small" column={1}>
           <Descriptions.Item label={t("audit.fields.contract")}>
             <Link to={`/contracts/${c.contractId}`}>{c.contractRef}</Link>
           </Descriptions.Item>
           {c.tenantName && <Descriptions.Item label={t("statement.tenant")}>{c.tenantName}</Descriptions.Item>}
-          {c.units && c.units.length > 0 && <Descriptions.Item label={t("statement.units")}>{c.units.join(", ")}</Descriptions.Item>}
+          {c.units && c.units.length > 0 && <Descriptions.Item label={t("statement.units")}>{c.units.map((u) => <div key={u}>{u}</div>)}</Descriptions.Item>}
           <Descriptions.Item label={t("contracts.fee")}>{item}</Descriptions.Item>
           <Descriptions.Item label={t("contracts.serviceStart")}>{c.serviceStart}</Descriptions.Item>
           <Descriptions.Item label={t("contracts.serviceEnd")}>{c.serviceEnd}</Descriptions.Item>
@@ -224,7 +224,7 @@ ${pays ? `<h2>${esc(t("chargeDetail.payments"))}</h2><table>${pays}</table>` : "
         )}
 
         {data.reading && (
-          <Descriptions bordered size="small" column={1} title={t("chargeDetail.reading")}>
+          <Descriptions className="detail-desc" bordered size="small" column={1} title={t("chargeDetail.reading")}>
             <Descriptions.Item label={data.reading.itemName ? streamName(t, data.reading.itemName, data.reading.itemFeeType ?? "") : item}>
               {data.reading.quantity} {data.reading.unit}
               {data.reading.amountFen != null ? ` · ${yuan(data.reading.amountFen)}` : ""}

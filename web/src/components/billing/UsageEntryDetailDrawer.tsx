@@ -91,12 +91,12 @@ ${bills ? `<h2>${esc(t("usageDetail.bills"))}</h2><table>${bills}</table>` : ""}
   else if (data && e) {
     body = (
       <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-        <Descriptions bordered size="small" column={1}>
+        <Descriptions className="detail-desc" bordered size="small" column={1}>
           <Descriptions.Item label={t("audit.fields.contract")}>
             <Link to={`/contracts/${e.contractId}`}>{e.contractRef}</Link>
           </Descriptions.Item>
           {e.tenantName && <Descriptions.Item label={t("statement.tenant")}>{e.tenantName}</Descriptions.Item>}
-          {e.units.length > 0 && <Descriptions.Item label={t("statement.units")}>{e.units.join(", ")}</Descriptions.Item>}
+          {e.units.length > 0 && <Descriptions.Item label={t("statement.units")}>{e.units.map((u) => <div key={u}>{u}</div>)}</Descriptions.Item>}
           <Descriptions.Item label={t("contracts.fee")}>{item}</Descriptions.Item>
           <Descriptions.Item label={t("contracts.serviceStart")}>{e.serviceStart}</Descriptions.Item>
           <Descriptions.Item label={t("contracts.serviceEnd")}>{e.serviceEnd}</Descriptions.Item>

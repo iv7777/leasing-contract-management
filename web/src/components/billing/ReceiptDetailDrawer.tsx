@@ -110,12 +110,12 @@ ${rows ? `<h2>${esc(t("receiptDetail.appliedTo"))}</h2><table>${rows}</table>` :
           <Alert type="warning" showIcon message={t("receiptDetail.reversedBy", { who: r.reversedBy ?? "—", when: (r.reversedAt ?? "").slice(0, 10) })} description={r.reverseReason || undefined} />
         )}
         {r.paymentMethod === "deposit_transfer" && <Alert type="info" showIcon message={t("receiptDetail.depositTransferNote")} />}
-        <Descriptions bordered size="small" column={1}>
+        <Descriptions className="detail-desc" bordered size="small" column={1}>
           <Descriptions.Item label={t("audit.fields.contract")}>
             <Link to={`/contracts/${r.contractId}`}>{r.contractRef}</Link>
           </Descriptions.Item>
           {r.tenantName && <Descriptions.Item label={t("statement.tenant")}>{r.tenantName}</Descriptions.Item>}
-          {r.units.length > 0 && <Descriptions.Item label={t("statement.units")}>{r.units.join(", ")}</Descriptions.Item>}
+          {r.units.length > 0 && <Descriptions.Item label={t("statement.units")}>{r.units.map((u) => <div key={u}>{u}</div>)}</Descriptions.Item>}
           <Descriptions.Item label={t("contracts.receivedDate")}>{r.receivedDate}</Descriptions.Item>
           <Descriptions.Item label={t("contracts.paymentMethod")}>{paymentMethodLabel(t, r.paymentMethod)}</Descriptions.Item>
           {r.externalReference && <Descriptions.Item label={t("receiptDetail.reference")}>{r.externalReference}</Descriptions.Item>}

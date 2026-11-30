@@ -376,3 +376,13 @@ body {
 .clickable-row:hover {
   background: #fafafa;
 }
+
+/* Details panels (a bill, a receipt, a reading): the left-hand names never wrap, so a long unit or tenant name on the right
+ * can no longer squeeze "Tenant" / 承租方 into a narrow column of one or two letters per line; the value wraps instead. */
+.detail-desc .ant-descriptions-item-label {
+  white-space: nowrap;
+}
+.detail-desc .ant-descriptions-item-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
