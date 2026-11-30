@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, Grid, Input, List, Modal, Popconfirm, Space, Table, Tag, Tooltip, Typography, message } from "antd";
-import { CloudDownloadOutlined, EditOutlined, PushpinFilled, PushpinOutlined, ThunderboltOutlined } from "@ant-design/icons";
+import { Alert, Button, Card, Descriptions, Grid, Input, List, Modal, Popconfirm, Space, Table, Tag, Tooltip, Typography, message } from "antd";
+import { CloudDownloadOutlined, CloudServerOutlined, EditOutlined, PushpinFilled, PushpinOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../api/client";
 import { apiErrorMessage } from "../api/errorMessage";
@@ -19,6 +19,49 @@ interface BackupRunDto {
   comment: string | null;
   pinned: boolean;
 }
+
+interface OffsiteStatusDto {
+  configured: boolean;
+  provider: string | null;
+  bucket: string | null;
+  scheduleTime: string | null;
+  scheduleTimezone: string | null;
+  keepDaily: number | null;
+  keepWeekly: number | null;
+  keepMonthly: number | null;
+  state: "pending" | "running" | "succeeded" | "warning" | "failed" | null;
+  message: string | null;
+  messageCode: string | null;
+  messageParam: string | null;
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  snapshotCount: number | null;
+  oldestSnapshotAt: string | null;
+  newestSnapshotAt: string | null;
+  repositorySizeBytes: number | null;
+  overdue: boolean;
+}
+
+const offsiteStateColor: Record<NonNullable<OffsiteStatusDto["state"]> | "overdue", string> = {
+  pending: "default",
+  running: "blue",
+  succeeded: "green",
+  warning: "orange",
+  failed: "red",
+  overdue: "red",
+};
+
+const formatBytes = (n: number) => {
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(v >= 100 ? 0 : 1)} ${units[i]}`;
+};
 
 const kindColor: Record<BackupRunDto["kind"], string> = {
   daily: "default",
@@ -42,8 +85,14 @@ export default function BackupsPage() {
   const [editing, setEditing] = useState<BackupRunDto | null>(null);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const [offsite, setOffsite] = useState<OffsiteStatusDto | null>(null);
 
   const load = () => {
+    // Off-site status is informational; a failure to load it must not block the page.
+    void api
+      .get<{ offsite: OffsiteStatusDto }>("/backups/offsite")
+      .then((r) => setOffsite(r.offsite))
+      .catch(() => setOffsite(null));
     setLoading(true);
     void api
       .get<{ runs: BackupRunDto[]; permanent: { count: number; sizeBytes: number } }>("/backups")
@@ -166,6 +215,112 @@ export default function BackupsPage() {
       <Typography.Text type="secondary">{t("backups.noSnapshot")}</Typography.Text>
     );
 
+  const renderOffsite = () => {
+    if (!offsite) return null;
+    if (!offsite.configured) {
+      return (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={t("backups.offsite.notConfiguredTitle")}
+          description={
+            <>
+              <Typography.Paragraph style={{ marginBottom: 8 }}>{t("backups.offsite.notConfiguredBody")}</Typography.Paragraph>
+              <Typography.Text code copyable style={{ wordBreak: "break-all" }}>
+                {t("backups.offsite.notConfiguredCommand")}
+              </Typography.Text>
+            </>
+          }
+        />
+      );
+    }
+    const stateKey = offsite.overdue ? "overdue" : (offsite.state ?? "pending");
+    const range =
+      offsite.snapshotCount != null
+        ? offsite.oldestSnapshotAt && offsite.newestSnapshotAt
+          ? t("backups.offsite.snapshotRange", {
+              count: offsite.snapshotCount,
+              oldest: formatDateTime(offsite.oldestSnapshotAt),
+              newest: formatDateTime(offsite.newestSnapshotAt),
+            })
+          : String(offsite.snapshotCount)
+        : "—";
+    // The script reports what happened as a code (so it can be shown in the viewer's language);
+    // the English text it also writes is only a fallback for unknown codes / older status files.
+    const messageText = () => {
+      const known: Record<string, string> = {
+        failed_step: `backups.offsite.messages.failedStep.${offsite.messageParam ?? ""}`,
+        local_stale: "backups.offsite.messages.localStale",
+        waiting_first: "backups.offsite.messages.waitingFirst",
+      };
+      const key = offsite.messageCode ? known[offsite.messageCode] : undefined;
+      if (key) {
+        return t(key, { hours: offsite.messageParam ?? "", defaultValue: offsite.message ?? t("backups.offsite.failedAlert") });
+      }
+      return offsite.message ?? t("backups.offsite.failedAlert");
+    };
+    const scheduleText = offsite.scheduleTime
+      ? t("backups.offsite.scheduleValue", {
+          time: offsite.scheduleTime,
+          tz: offsite.scheduleTimezone ? t(`backups.offsite.timezones.${offsite.scheduleTimezone}`, { defaultValue: offsite.scheduleTimezone }) : "",
+        })
+      : "—";
+    const retentionText =
+      offsite.keepDaily != null && offsite.keepWeekly != null && offsite.keepMonthly != null
+        ? t("backups.offsite.retentionValue", { daily: offsite.keepDaily, weekly: offsite.keepWeekly, monthly: offsite.keepMonthly })
+        : "—";
+    const alerts: { type: "error" | "warning"; text: string }[] = [];
+    if (offsite.overdue) alerts.push({ type: "error", text: t("backups.offsite.overdueAlert") });
+    if (offsite.state === "failed" || offsite.state === "warning") {
+      alerts.push({
+        type: offsite.state === "failed" ? "error" : "warning",
+        text: messageText(),
+      });
+    }
+    return (
+      <Card
+        size="small"
+        style={{ marginBottom: 24 }}
+        title={
+          <Space wrap>
+            <CloudServerOutlined />
+            {t("backups.offsite.title")}
+            <Tag color={offsiteStateColor[stateKey]} style={{ marginInlineEnd: 0 }}>
+              {t(`backups.offsite.states.${stateKey}`)}
+            </Tag>
+          </Space>
+        }
+      >
+        {alerts.map((a, i) => (
+          <Alert key={i} type={a.type} showIcon message={a.text} style={{ marginBottom: 12 }} />
+        ))}
+        <Descriptions size="small" column={{ xs: 1, md: 2 }} bordered>
+          <Descriptions.Item label={t("backups.offsite.destination")}>
+            {[offsite.provider, offsite.bucket].filter(Boolean).join(" · ") || "—"}
+          </Descriptions.Item>
+          <Descriptions.Item label={t("backups.offsite.schedule")}>{scheduleText}</Descriptions.Item>
+          <Descriptions.Item label={t("backups.offsite.lastSuccess")}>
+            {offsite.lastSuccessAt ? formatDateTime(offsite.lastSuccessAt) : t("backups.offsite.never")}
+          </Descriptions.Item>
+          <Descriptions.Item label={t("backups.offsite.lastAttempt")}>
+            {offsite.lastAttemptAt ? formatDateTime(offsite.lastAttemptAt) : t("backups.offsite.never")}
+          </Descriptions.Item>
+          <Descriptions.Item label={t("backups.offsite.snapshots")}>{range}</Descriptions.Item>
+          <Descriptions.Item label={t("backups.offsite.storageUsed")}>
+            {offsite.repositorySizeBytes != null ? formatBytes(offsite.repositorySizeBytes) : "—"}
+          </Descriptions.Item>
+          <Descriptions.Item label={t("backups.offsite.retention")} span={2}>
+            {retentionText}
+          </Descriptions.Item>
+        </Descriptions>
+        <Typography.Paragraph type="secondary" style={{ margin: "12px 0 0" }}>
+          {t("backups.offsite.note")}
+        </Typography.Paragraph>
+      </Card>
+    );
+  };
+
   return (
     <div>
       <Space style={{ width: "100%", justifyContent: "space-between", marginBottom: 16 }}>
@@ -177,6 +332,11 @@ export default function BackupsPage() {
         </Button>
       </Space>
 
+      {renderOffsite()}
+
+      <Typography.Title level={5} style={{ marginTop: 0 }}>
+        {t("backups.offsite.localTitle")}
+      </Typography.Title>
       <Typography.Paragraph type="secondary" style={{ marginBottom: 16 }}>
         {t("backups.retentionNote")}
       </Typography.Paragraph>

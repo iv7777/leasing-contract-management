@@ -63,11 +63,9 @@ export function pruneAllKinds(): void {
  * of the same kind beyond its retention limit (DAILY_RETENTION_LIMIT /
  * WEEKLY_RETENTION_LIMIT — both 30, kept and pruned independently). Pruning
  * only runs after a successful backup, and only deletes runs already over
- * the limit — never the one just taken. Off-site copy is still an
- * operational step layered on top of this once a destination is chosen
- * (brief §13); note that syncing it with `rclone sync` would mirror this
- * pruning off-site too — use `rclone copy` there instead if the off-site
- * archive should outlive local retention. */
+ * the limit — never the one just taken. The off-site copy is handled
+ * outside the app by deploy/offsite-backup.sh (restic -> Cloudflare R2, with
+ * its own retention, so this local pruning never reaches it). */
 export const MISSING_FILES_PREFIX = "Document files missing from storage:";
 
 export async function runBackup(kind: BackupKind = "daily"): Promise<{ backupDir: string; documentCount: number; missingDocumentIds?: number[] }> {
