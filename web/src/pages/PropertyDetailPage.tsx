@@ -45,6 +45,7 @@ export default function PropertyDetailPage() {
   const [unitContracts, setUnitContracts] = useState<
     Record<number, { contractId: number; referenceNumber: string; status: string }[]>
   >({});
+  const [unitStatus, setUnitStatus] = useState<Record<number, "leased" | "vacant" | "unavailable">>({});
   const [documents, setDocuments] = useState<DocumentDto[]>([]);
   const [unitModalOpen, setUnitModalOpen] = useState(false);
   const [docModalOpen, setDocModalOpen] = useState(false);
@@ -67,11 +68,13 @@ export default function PropertyDetailPage() {
         property: PropertyDto;
         units: UnitDto[];
         unitContracts: Record<number, { contractId: number; referenceNumber: string; status: string }[]>;
+        unitStatus?: Record<number, "leased" | "vacant" | "unavailable">;
       }>(`/properties/${id}`)
       .then((r) => {
         setProperty(r.property);
         setUnits(r.units);
         setUnitContracts(r.unitContracts ?? {});
+        setUnitStatus(r.unitStatus ?? {});
       });
     void api
       .get<{ documents: DocumentDto[] }>(`/documents?ownerType=property&ownerId=${id}`)
@@ -306,7 +309,7 @@ export default function PropertyDetailPage() {
                         <Typography.Text strong>{u.unitLabel}</Typography.Text>
                         <Typography.Text type="secondary">
                           {t(`properties.${u.unitType === "building" ? "building" : "openLand"}`)} · {u.rentableAreaSqm} {t("common.sqm")} ·{" "}
-                          {t(`properties.${u.availability}`)}
+                          {t(`properties.${unitStatus[u.id] ?? u.availability}`)}
                         </Typography.Text>
                         <Space size={4} wrap>
                           <Typography.Text type="secondary">{t("common.relatedContracts")}:</Typography.Text>

@@ -9,6 +9,7 @@ import { recordAudit } from "../lib/audit.js";
 import { changesBetween } from "../lib/auditDetail.js";
 import { liveContractsForProperty, liveContractsForUnit, describeRefs } from "../lib/archiveGuards.js";
 import { shortText, decimalString } from "../lib/validate.js";
+import { todayInChina } from "@lcm/shared";
 
 export const propertiesRouter = Router();
 propertiesRouter.use(requireAuth);
@@ -31,6 +32,8 @@ propertiesRouter.get("/:id", (req, res) => {
 
   const unitIds = propertyUnits.map((u) => u.id);
   const unitContracts: Record<number, { contractId: number; referenceNumber: string; status: string }[]> = {};
+  const today = todayInChina();
+  const leasedUnitIds = new Set<number>();
   if (unitIds.length > 0) {
     const coverage = db
       .select({
@@ -38,12 +41,16 @@ propertiesRouter.get("/:id", (req, res) => {
         contractId: contracts.id,
         referenceNumber: contracts.referenceNumber,
         status: contracts.status,
+        effectiveStart: contractUnits.effectiveStart,
+        effectiveEnd: contractUnits.effectiveEnd,
       })
       .from(contractUnits)
       .innerJoin(contracts, eq(contractUnits.contractId, contracts.id))
       .where(inArray(contractUnits.unitId, unitIds))
       .all();
     for (const row of coverage) {
+      // Leased today: an active contract whose use of the unit covers today (the same rule as the occupancy report).
+      if (row.status === "active" && row.effectiveStart <= today && (!row.effectiveEnd || row.effectiveEnd >= today)) leasedUnitIds.add(row.unitId);
       (unitContracts[row.unitId] ??= []).push({
         contractId: row.contractId,
         referenceNumber: row.referenceNumber,
@@ -52,7 +59,12 @@ propertiesRouter.get("/:id", (req, res) => {
     }
   }
 
-  res.json({ property, units: propertyUnits, unitContracts });
+  // What each unit is today, worked out from the contracts. The stored "availability" is only the manual part (retired or
+  // not): it never changes by itself when a contract starts or ends, so showing it made every unit look vacant.
+  const unitStatus: Record<number, "leased" | "vacant" | "unavailable"> = {};
+  for (const u of propertyUnits) unitStatus[u.id] = u.availability === "unavailable" ? "unavailable" : leasedUnitIds.has(u.id) ? "leased" : "vacant";
+
+  res.json({ property, units: propertyUnits, unitContracts, unitStatus });
 });
 
 const createPropertySchema = z.object({
