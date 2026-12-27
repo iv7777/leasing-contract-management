@@ -27,6 +27,7 @@ export const guideZh: GuideContent = {
     { title: "续租 / 终止", text: "续租、提前终止", chapter: "end" },
     { title: "结算", text: "退还押金、留存记录", chapter: "end" },
   ],
+  video: { title: "30 秒了解本系统", text: "先看一段短视频，快速了解工作台、物业管理、合同管理和自动账单。详细操作请阅读下面的各个章节。" },
   chapters: [
     {
       id: "welcome",

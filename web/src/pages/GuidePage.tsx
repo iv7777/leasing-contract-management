@@ -358,6 +358,19 @@ export default function GuidePage() {
         </div>
       </section>
 
+      {g.video && !q && (
+        <section className="hb-video" aria-label={g.video.title}>
+          <h3>{g.video.title}</h3>
+          <p>
+            {g.video.text}
+            {g.video.note ? <span className="note"> {g.video.note}</span> : null}
+          </p>
+          <video controls playsInline preload="metadata" poster="/api/guide/overview-poster" src="/api/guide/overview-video">
+            {g.video.title}
+          </video>
+        </section>
+      )}
+
       <div className="hb-jump">
         <Select
           style={{ width: "100%" }}

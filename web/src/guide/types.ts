@@ -64,5 +64,7 @@ export interface GuideContent {
   youllSee: string;
   stepWord: string;
   backToTop: string;
+  /** The overview video shown under the title (the Guide serves it from the app, behind the login). */
+  video?: { title: string; text: string; note?: string };
   chapters: Chapter[];
 }

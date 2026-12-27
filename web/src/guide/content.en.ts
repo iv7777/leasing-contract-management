@@ -28,6 +28,7 @@ export const guideEn: GuideContent = {
     { title: "Renew / End", text: "Renewal, termination", chapter: "end" },
     { title: "Settle", text: "Deposit refund, records", chapter: "end" },
   ],
+  video: { title: "The system in 30 seconds", text: "A short video tour of the Dashboard, Properties, Contracts and automatic billing. The chapters below explain each task step by step.", note: "The video is in Chinese." },
   chapters: [
     {
       id: "welcome",
